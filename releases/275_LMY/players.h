@@ -257,6 +257,7 @@ inline VoiceMix MixFor(int voice, float level, float inversion)
 struct Player
 {
 	Glide intensity, inversion;      // where this player has got to
+	uint32_t heardUpTo = 0;          // the latest moment (in samples) of the knobs it has responded to
 	Drift delayFraction;             // its reaction delay, as a fraction of the Time setting
 	Drift glideFactor;               // how much slower or faster than the Time setting it moves
 	Drift entry;                     // where on the Intensity knob it comes in
@@ -281,6 +282,7 @@ public:
 			Player &p = players[v];
 			p.intensity.Reset(0.0f);
 			p.inversion.Reset(c.inversion);
+			p.heardUpTo = now;
 			p.delayFraction.Reset(random.Between(0.0f, kMaxDelayFraction));
 			p.glideFactor.Reset(random.Between(kGlideShortest, kGlideLongest));
 			p.entry.Reset(random.Between(kEntryLowest, kEntryHighest));
@@ -355,8 +357,21 @@ public:
 			float glide = time * (1.0f + (p.glideFactor.value - 1.0f) * loose);
 
 			// Respond to where the knobs were `delay` seconds ago...
+			//
+			// ...but never to an earlier moment than the player has already
+			// responded to. If Time is turned up mid-transition the delay
+			// suddenly gets longer, and looking that far back could reach
+			// before the gesture and send the player back the way it came.
+			// Instead its view of the knobs pauses until the longer delay
+			// has caught up, while its glide carries on towards what it last
+			// saw. (When Time is turned down, the view jumps forward and the
+			// hesitation simply ends sooner.)
+			uint32_t moment = now - uint32_t(delay * float(kSampleRate));
+			if (int32_t(moment - p.heardUpTo) < 0) moment = p.heardUpTo;
+			p.heardUpTo = moment;
 			float wasIntensity, wasInversion;
-			history.Lookup(now, delay, c.intensity, c.inversion, wasIntensity, wasInversion);
+			history.Lookup(now, float(now - moment) * (1.0f / float(kSampleRate)),
+			               c.intensity, c.inversion, wasIntensity, wasInversion);
 
 			// ...gliding there at this player's own speed.
 			p.intensity.Follow(wasIntensity, glide, dt);

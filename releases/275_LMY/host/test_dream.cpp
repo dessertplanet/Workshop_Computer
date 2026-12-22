@@ -265,7 +265,60 @@ static void TestTimeRanges()
 	}
 }
 
-// ---- 7. Reaction delays use the knob history correctly ----------------------
+// ---- 7. Changing Time mid-transition never sends a player backwards ---------
+// A gesture (Intensity 0 -> 1 and Inversion 0 -> +4), then a change of Time
+// part-way through. Every player should keep moving the same way: slower or
+// faster, never reset and never back towards where the knobs used to be.
+static void TestTimeChangeMidTransition()
+{
+	printf("Changing Time during a transition: players keep going the same way\n");
+	struct Case { const char *name; float time0; int range0; float gestureAt; float changeAt; float time1; int range1; float length; };
+	Case cases[] = {
+		{"switch Seconds -> Minutes", 0.6f, 1, 1.5f, 2.5f, 0.6f, 0, 120.0f},
+		{"release Fast -> Seconds", 0.6f, 2, 1.0f, 1.08f, 0.6f, 1, 60.0f},
+		{"Time knob turned up", 0.3f, 1, 1.5f, 2.0f, 1.0f, 1, 120.0f},
+		{"Time knob turned down", 1.0f, 1, 1.5f, 6.0f, 0.2f, 1, 30.0f},
+	};
+	for (const Case &k : cases)
+	{
+		float worstBack = 0.0f, leastGain = 1e9f;
+		for (uint32_t seed = 1; seed <= 25; seed++)
+		{
+			Card card(seed * 104729u, Make(0.0f, 0.0f, k.time0, k.range0));
+			float atChange[kVoices] = {0, 0, 0, 0};
+			int steps = int(k.length * 1000.0f);
+			for (int ms = 0; ms < steps; ms++)
+			{
+				float t = float(ms) * 0.001f;
+				if (t >= k.gestureAt) { card.controls.intensity = 1.0f; card.controls.inversion = 4.0f; }
+				if (t >= k.changeAt) { card.controls.time = k.time1; card.controls.range = k.range1; }
+				float before[kVoices][2];
+				for (int v = 0; v < kVoices; v++)
+				{
+					before[v][0] = card.ensemble.players[v].intensity.value;
+					before[v][1] = card.ensemble.players[v].inversion.value;
+					if (ms == int(k.changeAt * 1000.0f)) atChange[v] = before[v][0];
+				}
+				card.PlayersFor(0.001f);
+				for (int v = 0; v < kVoices; v++)
+				{
+					worstBack = std::max(worstBack, before[v][0] - card.ensemble.players[v].intensity.value);
+					worstBack = std::max(worstBack, (before[v][1] - card.ensemble.players[v].inversion.value) / 8.0f);
+				}
+			}
+			// How much of the distance it still had to go did each player cover
+			// afterwards? (Players already there at the change are skipped.)
+			for (int v = 0; v < kVoices; v++)
+				if (1.0f - atChange[v] > 0.01f)
+					leastGain = std::min(leastGain, (card.ensemble.players[v].intensity.value - atChange[v]) / (1.0f - atChange[v]));
+		}
+		CHECK(worstBack <= 1e-6f && leastGain > 0.01f,
+		      "%s: largest step backwards %.2g; afterwards every player covered at least %.0f%% of the way it had left",
+		      k.name, double(worstBack), double(100.0f * leastGain));
+	}
+}
+
+// ---- 8. Reaction delays use the knob history correctly ----------------------
 static void TestHistory()
 {
 	printf("Knob history looks up the past correctly\n");
@@ -334,6 +387,7 @@ int main(int argc, char **argv)
 	TestNoFixedOrder();
 	TestLooseness();
 	TestTimeRanges();
+	TestTimeChangeMidTransition();
 	WriteDemo(argc > 1 ? argv[1] : "demo.wav");
 	printf(failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", failures);
 	return failures ? 1 : 0;
