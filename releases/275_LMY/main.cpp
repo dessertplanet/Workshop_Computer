@@ -3,7 +3,7 @@
 // Four sine voices (G, C, C#, D in just intonation) are played by four
 // "players" who follow the knobs loosely, each in its own time.
 //
-//   Main knob   Intensity   brings the players in, then makes them louder
+//   Main knob   Intensity   brings the players in one by one, and makes them louder
 //   X knob      Inversion   rotates the chord up or down by up to two octaves
 //   Y knob      Time        how long the players take to follow a change
 //   Z switch    Minutes / Seconds / Fast (hold down): the range of Time

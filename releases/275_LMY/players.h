@@ -6,7 +6,8 @@
 //   - hesitates for its own reaction delay before responding,
 //   - then glides to the new position at its own speed, with an eased start
 //     and finish, and
-//   - comes in at its own point on the Intensity knob.
+//   - comes in at its own point on the Intensity knob (anywhere up to 85%
+//     of the way, so fewer than four are often playing).
 // Those three traits drift slowly and independently for each player, so no
 // player is reliably first and the same gesture never plays out the same way
 // twice. How far apart the players are allowed to be depends on the Time

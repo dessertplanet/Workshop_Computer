@@ -185,13 +185,13 @@ static std::string EntryOrder(uint32_t seed, int range, float time, float rampSe
 
 static void TestNoFixedOrder()
 {
-	printf("No fixed order: a slow sweep up (Seconds, Time ~4s), 40 different power-ons\n");
+	printf("No fixed order: a slow sweep up to everyone in (Seconds, Time ~4s), 40 different power-ons\n");
 	std::set<std::string> orders;
 	int firsts[kVoices] = {0, 0, 0, 0};
 	for (uint32_t seed = 1; seed <= 40; seed++)
 	{
 		float spread;
-		std::string o = EntryOrder(seed * 7919u, 1, 0.6f, 10.0f, 0.5f, &spread);
+		std::string o = EntryOrder(seed * 7919u, 1, 0.6f, 10.0f, kAllIn, &spread);
 		orders.insert(o);
 		if (!o.empty()) firsts[std::string("GCxD").find(o[0])]++;
 	}
@@ -208,7 +208,7 @@ static void TestNoFixedOrder()
 		std::string order; float reached[kVoices] = {-1, -1, -1, -1};
 		for (int ms = 0; ms < 20000; ms++)   // 10s up, then hold
 		{
-			card.controls.intensity = 0.5f * Clamp(float(ms) / 10000.0f, 0.0f, 1.0f);
+			card.controls.intensity = kAllIn * Clamp(float(ms) / 10000.0f, 0.0f, 1.0f);
 			card.PlayersFor(0.001f);
 			for (int v = 0; v < kVoices; v++)
 				if (reached[v] < 0.0f && card.ensemble.players[v].level >= 0.5f * kStagedLevel) { reached[v] = 1; order += "GCxD"[v]; }
@@ -220,7 +220,35 @@ static void TestNoFixedOrder()
 	CHECK(repeats.size() >= 4, "one power-on, 12 sweeps: %zu different orders", repeats.size());
 }
 
-// ---- 5. Loose at long Time settings, together on Fast ------------------------
+// ---- 5. Partial chords are common across the Intensity knob -----------------
+// With Intensity held, count how many players are in, over many power-ons.
+static void TestPartialChords()
+{
+	printf("Partial chords: how often fewer than four players are in, Intensity held\n");
+	for (float intensity : {0.3f, 0.5f, 0.7f, 0.9f})
+	{
+		int partial = 0, total = 0, silent = 0;
+		for (uint32_t seed = 1; seed <= 100; seed++)
+		{
+			Card card(seed * 15485863u, Make(intensity, 0.0f, 0.0f, 2));
+			card.PlayersFor(2.0f);
+			int in = 0;
+			for (int v = 0; v < kVoices; v++) in += card.ensemble.players[v].level > 0.01f;
+			partial += in < kVoices; silent += in == 0; total++;
+		}
+		float share = float(partial) / float(total);
+		// Entry points are spread evenly up to kAllIn - kEntryFade, so the
+		// chance that all four are in at Intensity i is about
+		// ((i - kEntryLowest) / (kEntryHighest - kEntryLowest))^4:
+		// roughly a third partial at 70%, nine in ten at 50%.
+		float allIn = powf(Clamp((intensity - kEntryLowest) / (kEntryHighest - kEntryLowest), 0.0f, 1.0f), 4.0f);
+		bool ok = intensity >= kAllIn ? partial == 0 : fabsf(share - (1.0f - allIn)) < 0.15f;
+		CHECK(ok, "Intensity %.0f%%: fewer than four playing in %d of %d power-ons (no one playing in %d)",
+		      double(intensity * 100.0f), partial, total, silent);
+	}
+}
+
+// ---- 6. Loose at long Time settings, together on Fast ------------------------
 static void TestLooseness()
 {
 	printf("Spread between players depends on Time\n");
@@ -391,6 +419,7 @@ int main(int argc, char **argv)
 	TestPitches();
 	TestHistory();
 	TestNoFixedOrder();
+	TestPartialChords();
 	TestLooseness();
 	TestTimeRanges();
 	TestTimeChangeMidTransition();
