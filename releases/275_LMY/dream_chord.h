@@ -49,18 +49,15 @@ constexpr int32_t kOutputPeak = 1706;
 
 // ---- Intensity --------------------------------------------------------------
 
-// Most of the Intensity knob is where the players come in, so partial chords
-// are common: each player has its own entry point somewhere in this window
-// and fades in over kEntryFade. Only the top 15% of the knob is sure to have
-// all four playing.
+// The first half of the Intensity knob is where the players come in. Each has
+// its own entry point somewhere in this window; it fades in over kEntryFade.
+// Entry points are kept low enough that every player is fully in by halfway.
 constexpr float kEntryLowest = 0.02f;
 constexpr float kEntryFade = 0.08f;
-constexpr float kAllIn = 0.85f;                      // every player is fully in from here up
-constexpr float kEntryHighest = kAllIn - kEntryFade;
+constexpr float kEntryHighest = 0.5f - kEntryFade;
 
-// Over the first half of the knob the players that are in play at this level
-// (about -9 dB). The second half then raises everyone from here to full,
-// while the last players are still coming in.
+// While the players are coming in they play at this level (about -9 dB).
+// The second half of the knob then raises everyone from here to full.
 constexpr float kStagedLevel = 0.35f;
 
 // ---- Time -------------------------------------------------------------------
