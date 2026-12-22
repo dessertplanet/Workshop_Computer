@@ -115,6 +115,35 @@ static void TestSilence()
 	CHECK(peak == 0, "after fading out, the largest output value is %d", peak);
 }
 
+// ---- 2b. Power-up: silent, then a fade in ------------------------------------
+// The card powers up with Intensity fully up (Seconds range, Time ~4 s).
+static void TestPowerUp()
+{
+	printf("Power-up starts silent and fades in\n");
+	int32_t firstPeak = 0, biggestJump = 0, last[kVoices] = {0, 0, 0, 0};
+	float levelAtTenthSecond = 0.0f, levelAtTwentySeconds = 0.0f;
+	Card card(77, Make(1.0f, 0.0f, 0.6f, 1));
+	for (int i = 0; i < 20 * 48000; i++)
+	{
+		card.Sample();
+		for (int v = 0; v < kVoices; v++)
+		{
+			if (i < 480) firstPeak = std::max(firstPeak, std::abs(card.out[v]));
+			biggestJump = std::max(biggestJump, std::abs(card.out[v] - last[v]));
+			last[v] = card.out[v];
+		}
+		float loudest = 0.0f;
+		for (int v = 0; v < kVoices; v++) loudest = std::max(loudest, card.ensemble.players[v].level);
+		if (i == 4800) levelAtTenthSecond = loudest;
+		if (i == 20 * 48000 - 1) levelAtTwentySeconds = loudest;
+	}
+	CHECK(firstPeak == 0, "first 10 ms: largest output %d (silent)", firstPeak);
+	CHECK(levelAtTenthSecond < 0.01f, "after 0.1 s the loudest player is at %.3f of full (not in yet)", double(levelAtTenthSecond));
+	CHECK(levelAtTwentySeconds > 0.95f, "after 20 s the loudest player is at %.2f of full", double(levelAtTwentySeconds));
+	// A 1176 Hz sine at full level moves at most about 260 per sample; a click would be far more.
+	CHECK(biggestJump < 300, "largest sample-to-sample step on any jack: %d (no clicks)", biggestJump);
+}
+
 // ---- 3. Pitches --------------------------------------------------------------
 static void MeasurePitches(float inversion, double expect[kVoices], const char *label)
 {
@@ -416,6 +445,7 @@ int main(int argc, char **argv)
 {
 	TestPeaks();
 	TestSilence();
+	TestPowerUp();
 	TestPitches();
 	TestHistory();
 	TestNoFixedOrder();
