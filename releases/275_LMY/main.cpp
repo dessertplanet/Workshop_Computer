@@ -30,6 +30,13 @@
 #include "dream_chord.h"
 #include "players.h"
 #include "voices.h"
+#include "profile.h"   // timing measurements: only in -DCARD_PROFILE=ON test builds
+
+#ifdef CARD_STRESS
+constexpr bool kStress = true;
+#else
+constexpr bool kStress = false;
+#endif
 
 using namespace dream;
 
@@ -47,6 +54,10 @@ public:
 
 	virtual void ProcessSample()
 	{
+#ifdef CARD_PROFILE
+		if (!profiling) { profile::Install(144000000 / 48000, kStress); profiling = true; }
+		uint32_t profileStart = profile::Now();
+#endif
 		// Pass the controls over to the players' core. Knobs must only be
 		// read here, inside the audio interrupt.
 		knobMain = KnobVal(Knob::Main);
@@ -67,6 +78,12 @@ public:
 		// LEDs only need updating now and then.
 		if ((sampleCount & 63) == 0)
 			for (int i = 0; i < 6; i++) LedBrightness(i, uint16_t(led[i]));
+
+#ifdef CARD_PROFILE
+		uint32_t took = profile::Since(profileStart);
+		dream_profile.processTotal += took;
+		if (took > dream_profile.processMax) dream_profile.processMax = took;
+#endif
 	}
 
 private:
@@ -79,6 +96,7 @@ private:
 	volatile int32_t switchPos = Switch::Middle;
 	volatile uint32_t sampleCount = 0;
 	volatile int32_t led[6] = {0, 0, 0, 0, 0, 0};
+	bool profiling = false;   // used by CARD_PROFILE builds only
 
 	// ---- Core 1: the players ------------------------------------------------
 
@@ -114,9 +132,12 @@ private:
 		while (true)
 		{
 			// Run once every 48 audio samples: 1000 times a second.
+			// (A stress build doesn't wait: it runs flat out, to load the
+			// memory the two cores share as heavily as possible.)
 			uint32_t now;
-			while ((now = sampleCount) - last < 48) tight_loop_contents();
+			while ((now = sampleCount) - last < 48 && !kStress) tight_loop_contents();
 			float dt = float(now - last) * (1.0f / float(kSampleRate));
+			if (dt <= 0.0f) dt = 1.0f / float(kSampleRate);
 			last = now;
 
 			ensemble.Update(ReadControls(), now, dt);
@@ -127,6 +148,9 @@ private:
 				voices.targetGain[v][0] = int32_t(ensemble.mix[v].down * 65536.0f);
 				voices.targetGain[v][1] = int32_t(ensemble.mix[v].home * 65536.0f);
 				voices.targetGain[v][2] = int32_t(ensemble.mix[v].up * 65536.0f);
+				// Stress build: every octave of every voice at once, the
+				// most work the audio core can ever be given.
+				if (kStress) for (int o = 0; o < 3; o++) voices.targetGain[v][o] = 65536 / 3;
 				led[v] = int32_t(ensemble.players[v].level * 4095.0f);
 			}
 			float inversion = ensemble.AverageInversion() / kInversionSteps;   // -1..+1

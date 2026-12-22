@@ -15,6 +15,18 @@ pico_sdk_init()
 add_executable(dream_chord main.cpp)
 target_include_directories(dream_chord PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 
+# Test builds only (see profile.h): measure the audio interrupt's timing on
+# the hardware, and optionally force the worst case for the audio core.
+#   cmake ... -DCARD_PROFILE=ON [-DCARD_STRESS=ON]
+option(CARD_PROFILE "Measure audio interrupt timing (read dream_profile with GDB)" OFF)
+option(CARD_STRESS "With CARD_PROFILE: every octave sounding, players' core flat out" OFF)
+if(CARD_PROFILE)
+  target_compile_definitions(dream_chord PRIVATE CARD_PROFILE=1)
+  if(CARD_STRESS)
+    target_compile_definitions(dream_chord PRIVATE CARD_STRESS=1)
+  endif()
+endif()
+
 target_compile_options(dream_chord PRIVATE -Wdouble-promotion -Wfloat-conversion -Wall -Wextra)
 target_link_options(dream_chord PRIVATE -Wl,--print-memory-usage)      # prints the RAM/flash table: check RAM < 100%
 target_compile_definitions(dream_chord PRIVATE PICO_XOSC_STARTUP_DELAY_MULTIPLIER=64)   # works after a reset, not just on first flash
