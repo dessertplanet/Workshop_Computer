@@ -97,7 +97,7 @@ struct Drift
 struct Controls
 {
 	float intensity = 0.0f;   // 0 (silent) .. 1 (full)
-	float inversion = 0.0f;   // -4 (an octave down) .. 0 (root position) .. +4 (an octave up)
+	float inversion = 0.0f;   // -8 (two octaves down) .. 0 (root position) .. +8 (two octaves up)
 	float time = 0.5f;        // Time knob, 0..1
 	int range = 1;            // 0 = Minutes (switch up), 1 = Seconds (middle), 2 = Fast (held down)
 };
@@ -180,10 +180,11 @@ private:
 
 // ---- How a player's position becomes sound ----------------------------------
 
-// What one voice should sound like right now: how loud each of its three
-// octaves is (0..1). Only two of them are ever playing at once: the note's
-// home octave, crossfading into the octave above or the octave below.
-struct VoiceMix { float down = 0.0f, home = 0.0f, up = 0.0f; };
+// What one voice should sound like right now: how loud each of its five
+// octaves is (0..1), from two octaves below root position to two above.
+// Only two neighbouring octaves are ever playing at once: the player is
+// crossfading from one to the next.
+struct VoiceMix { float octave[kOctaves] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}; };
 
 // How strongly a player's note sounds, given where that player has got to on
 // the Intensity knob and where its entry point is.
@@ -221,34 +222,47 @@ inline float OctavePairPeak(float lower, float higher)
 	return peak;
 }
 
-// Turn a player's inversion position into its voice's octave mix.
+// How many octaves voice v is shifted from root position (-2..+2, continuous)
+// when a player has got to `inversion` (-8..+8).
 //
 // Inversion moves one note per step. Turning right, the lowest note goes up an
-// octave first (G), then C, then C#, then D. Turning left, the highest note
-// goes down first (D), then C#, then C, then G. So voice v moves up an octave
-// between inversion v and v+1, and down an octave between -(4-v) and -(3-v).
+// octave first (G), then C, then C#, then D, and then round again: G goes up
+// a second octave, then C, C#, D. Turning left, the highest note goes down
+// first (D), then C#, then C, then G, and round again. So voice v moves up
+// between inversion v and v+1 and again between v+4 and v+5, and down between
+// -(4-v) and -(3-v) and again between -(8-v) and -(7-v).
+inline float OctaveShift(int voice, float inversion)
+{
+	float up = Clamp(inversion - float(voice), 0.0f, 1.0f)
+	         + Clamp(inversion - float(voice + kVoices), 0.0f, 1.0f);
+	float downFrom = float(kVoices - 1 - voice);
+	float down = Clamp(-inversion - downFrom, 0.0f, 1.0f)
+	           + Clamp(-inversion - downFrom - float(kVoices), 0.0f, 1.0f);
+	return up - down;
+}
+
+// Turn a player's inversion position into its voice's octave mix.
 inline VoiceMix MixFor(int voice, float level, float inversion)
 {
-	float up = Clamp(inversion - float(voice), 0.0f, 1.0f);
-	float down = Clamp(-inversion - float(kVoices - 1 - voice), 0.0f, 1.0f);
-	float blend = up > 0.0f ? up : down;   // how far into the octave change, 0..1
+	// Between two whole octaves, crossfade from the lower to the upper.
+	float shift = OctaveShift(voice, inversion);
+	int lower = int(floorf(shift));
+	if (lower >= kOctaveShift) lower = kOctaveShift - 1;   // at the very top, blend = 1 into the top octave
+	float blend = Clamp(shift - float(lower), 0.0f, 1.0f);
 
 	// Equal-power crossfade: cos/sin keeps the total power constant.
 	float angle = blend * (kPi * 0.5f);
-	float home = cosf(angle), other = sinf(angle);
+	float low = cosf(angle), high = sinf(angle);
 	// Then trim so the combined wave peaks no higher than one sine alone.
 	// The audio core smooths each octave's gain separately, so during a fast
 	// sweep the pair can briefly sit a hair above the exact trim: half a
 	// percent of headroom covers that.
-	float peak = up > 0.0f ? OctavePairPeak(home, other) : OctavePairPeak(other, home);
+	float peak = OctavePairPeak(low, high);
 	float peakTrim = level / (peak > 1.0f ? peak * 1.005f : 1.0f);
-	home *= peakTrim;
-	other *= peakTrim;
 
 	VoiceMix mix;
-	mix.home = home;
-	if (up > 0.0f) mix.up = other;
-	else if (down > 0.0f) mix.down = other;
+	mix.octave[lower + kOctaveShift] = low * peakTrim;
+	mix.octave[lower + kOctaveShift + 1] = high * peakTrim;
 	return mix;
 }
 
@@ -382,7 +396,7 @@ public:
 		}
 	}
 
-	// Where the ensemble as a whole has got to on the Inversion knob (-4..+4),
+	// Where the ensemble as a whole has got to on the Inversion knob (-8..+8),
 	// for the LEDs.
 	float AverageInversion() const
 	{

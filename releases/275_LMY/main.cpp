@@ -4,7 +4,7 @@
 // "players" who follow the knobs loosely, each in its own time.
 //
 //   Main knob   Intensity   brings the players in, then makes them louder
-//   X knob      Inversion   rotates the chord up or down by up to an octave
+//   X knob      Inversion   rotates the chord up or down by up to two octaves
 //   Y knob      Time        how long the players take to follow a change
 //   Z switch    Minutes / Seconds / Fast (hold down): the range of Time
 //
@@ -145,12 +145,13 @@ private:
 			// Hand the results to the audio core: 65536 means full level.
 			for (int v = 0; v < kVoices; v++)
 			{
-				voices.targetGain[v][0] = int32_t(ensemble.mix[v].down * 65536.0f);
-				voices.targetGain[v][1] = int32_t(ensemble.mix[v].home * 65536.0f);
-				voices.targetGain[v][2] = int32_t(ensemble.mix[v].up * 65536.0f);
-				// Stress build: every octave of every voice at once, the
-				// most work the audio core can ever be given.
-				if (kStress) for (int o = 0; o < 3; o++) voices.targetGain[v][o] = 65536 / 3;
+				for (int o = 0; o < kOctaves; o++)
+					voices.targetGain[v][o] = kStress
+						// Stress build: all five octaves of every voice at once,
+						// more work than the audio core can ever be given (in
+						// playing, at most three sound at once).
+						? 65536 / kOctaves
+						: int32_t(ensemble.mix[v].octave[o] * 65536.0f);
 				led[v] = int32_t(ensemble.players[v].level * 4095.0f);
 			}
 			float inversion = ensemble.AverageInversion() / kInversionSteps;   // -1..+1

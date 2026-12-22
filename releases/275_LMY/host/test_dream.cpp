@@ -38,11 +38,8 @@ struct Card
 	{
 		ensemble.Update(controls, now, 48.0f / float(kSampleRate));
 		for (int v = 0; v < kVoices; v++)
-		{
-			voices.targetGain[v][0] = int32_t(ensemble.mix[v].down * 65536.0f);
-			voices.targetGain[v][1] = int32_t(ensemble.mix[v].home * 65536.0f);
-			voices.targetGain[v][2] = int32_t(ensemble.mix[v].up * 65536.0f);
-		}
+			for (int o = 0; o < kOctaves; o++)
+				voices.targetGain[v][o] = int32_t(ensemble.mix[v].octave[o] * 65536.0f);
 	}
 	// One audio sample.
 	void Sample()
@@ -70,30 +67,35 @@ static void TestPeaks()
 {
 	printf("Octave crossfades stay within full level\n");
 	float worst = 0.0f;
-	for (int i = 0; i <= 200; i++)
+	int mostOctaves = 0;
+	for (int i = 0; i <= 400; i++)
 	{
-		float inv = -4.0f + 8.0f * float(i) / 200.0f;
+		float inv = -kInversionSteps + 2.0f * kInversionSteps * float(i) / 400.0f;
 		for (int v = 0; v < kVoices; v++)
 		{
 			VoiceMix m = MixFor(v, 1.0f, inv);
-			// The wave is down*sin(t) + home*sin(2t) + up*sin(4t).
-			for (int k = 0; k < 4096; k++)
+			int sounding = 0;
+			for (int o = 0; o < kOctaves; o++) sounding += m.octave[o] > 0.0f;
+			mostOctaves = std::max(mostOctaves, sounding);
+			// The wave is the sum of octave[o] * sin(2^o t).
+			for (int k = 0; k < 8192; k++)
 			{
-				float t = 2.0f * kPi * float(k) / 4096.0f;
-				float w = m.down * sinf(t) + m.home * sinf(2.0f * t) + m.up * sinf(4.0f * t);
+				float t = 2.0f * kPi * float(k) / 8192.0f, w = 0.0f;
+				for (int o = 0; o < kOctaves; o++) w += m.octave[o] * sinf(float(1 << o) * t);
 				worst = std::max(worst, fabsf(w));
 			}
 		}
 	}
+	CHECK(mostOctaves <= 2, "at most %d octaves of a voice sound at once", mostOctaves);
 	CHECK(worst <= 1.002f, "worst peak across all inversions = %.4f of full level", double(worst));
 
 	// And the real integer voices at full Intensity, sweeping Inversion end to end.
-	Card card(1, Make(1.0f, -4.0f, 0.0f, 2));
+	Card card(1, Make(1.0f, -kInversionSteps, 0.0f, 2));
 	card.RunFor(1.0f);
 	int32_t peak = 0;
-	for (int i = 0; i < 40 * 48000; i++)
+	for (int i = 0; i < 60 * 48000; i++)
 	{
-		card.controls.inversion = -4.0f + 8.0f * float(i) / (40.0f * 48000.0f);
+		card.controls.inversion = -kInversionSteps + 2.0f * kInversionSteps * float(i) / (60.0f * 48000.0f);
 		card.Sample();
 		for (int v = 0; v < kVoices; v++) peak = std::max(peak, std::abs(card.out[v]));
 	}
@@ -135,18 +137,22 @@ static void MeasurePitches(float inversion, double expect[kVoices], const char *
 static void TestPitches()
 {
 	printf("Pitches: just ratios 12:16:17:18 with G3 = 196 Hz at noon\n");
-	double root[kVoices], up[kVoices], down[kVoices], first[kVoices];
+	double root[kVoices], up1[kVoices], up2[kVoices], down1[kVoices], down2[kVoices], first[kVoices], fifthDown[kVoices];
 	for (int v = 0; v < kVoices; v++)
 	{
 		root[v] = 196.0 * kRatio[v] / 12.0;
-		up[v] = root[v] * 2.0;
-		down[v] = root[v] / 2.0;
-		first[v] = v == 0 ? root[v] * 2.0 : root[v];   // first inversion: only G has moved up
+		up1[v] = root[v] * 2.0;  up2[v] = root[v] * 4.0;
+		down1[v] = root[v] / 2.0;  down2[v] = root[v] / 4.0;
+		first[v] = v == 0 ? root[v] * 2.0 : root[v];         // one step right: only G has moved up
+		fifthDown[v] = v == 3 ? root[v] / 4.0 : root[v] / 2.0; // five steps left: D has gone down twice
 	}
 	MeasurePitches(0.0f, root, "noon (root position)");
 	MeasurePitches(1.0f, first, "one step right (G up)");
-	MeasurePitches(4.0f, up, "fully right");
-	MeasurePitches(-4.0f, down, "fully left");
+	MeasurePitches(4.0f, up1, "four steps right (all up one octave)");
+	MeasurePitches(8.0f, up2, "fully right (all up two octaves)");
+	MeasurePitches(-4.0f, down1, "four steps left (all down one octave)");
+	MeasurePitches(-5.0f, fifthDown, "five steps left (D down two)");
+	MeasurePitches(-8.0f, down2, "fully left (all down two octaves)");
 }
 
 // ---- 4. The players come in in a different order each time ------------------
@@ -266,7 +272,7 @@ static void TestTimeRanges()
 }
 
 // ---- 7. Changing Time mid-transition never sends a player backwards ---------
-// A gesture (Intensity 0 -> 1 and Inversion 0 -> +4), then a change of Time
+// A gesture (Intensity 0 -> 1 and Inversion 0 -> fully right), then a change of Time
 // part-way through. Every player should keep moving the same way: slower or
 // faster, never reset and never back towards where the knobs used to be.
 static void TestTimeChangeMidTransition()
@@ -290,7 +296,7 @@ static void TestTimeChangeMidTransition()
 			for (int ms = 0; ms < steps; ms++)
 			{
 				float t = float(ms) * 0.001f;
-				if (t >= k.gestureAt) { card.controls.intensity = 1.0f; card.controls.inversion = 4.0f; }
+				if (t >= k.gestureAt) { card.controls.intensity = 1.0f; card.controls.inversion = kInversionSteps; }
 				if (t >= k.changeAt) { card.controls.time = k.time1; card.controls.range = k.range1; }
 				float before[kVoices][2];
 				for (int v = 0; v < kVoices; v++)
@@ -303,7 +309,7 @@ static void TestTimeChangeMidTransition()
 				for (int v = 0; v < kVoices; v++)
 				{
 					worstBack = std::max(worstBack, before[v][0] - card.ensemble.players[v].intensity.value);
-					worstBack = std::max(worstBack, (before[v][1] - card.ensemble.players[v].inversion.value) / 8.0f);
+					worstBack = std::max(worstBack, (before[v][1] - card.ensemble.players[v].inversion.value) / (2.0f * kInversionSteps));
 				}
 			}
 			// How much of the distance it still had to go did each player cover
@@ -360,9 +366,9 @@ static void WriteDemo(const char *path)
 		else if (t < 70.0f) c.intensity = 0.75f;
 		else c.intensity = 0.75f * Clamp(1.0f - (t - 70.0f) / 12.0f, 0.0f, 1.0f);
 		if (t < 25.0f) c.inversion = 0.0f;
-		else if (t < 50.0f) c.inversion = 4.0f * Clamp((t - 25.0f) / 20.0f, 0.0f, 1.0f);
-		else if (t < 70.0f) c.inversion = 4.0f - 8.0f * Clamp((t - 50.0f) / 15.0f, 0.0f, 1.0f);
-		else c.inversion = -4.0f;
+		else if (t < 50.0f) c.inversion = kInversionSteps * Clamp((t - 25.0f) / 20.0f, 0.0f, 1.0f);
+		else if (t < 70.0f) c.inversion = kInversionSteps * (1.0f - 2.0f * Clamp((t - 50.0f) / 15.0f, 0.0f, 1.0f));
+		else c.inversion = -kInversionSteps;
 		card.Sample();
 		audio.push_back(int16_t((card.out[kG] + card.out[kCSharp]) * 8));
 		audio.push_back(int16_t((card.out[kC] + card.out[kD]) * 8));

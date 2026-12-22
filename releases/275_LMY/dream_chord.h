@@ -31,10 +31,13 @@ enum Voice { kG = 0, kC = 1, kCSharp = 2, kD = 3 };
 // G3 = 196 Hz, so the four voices are 196, 261.3, 277.7 and 294 Hz.
 constexpr double kRootHz = 196.0;
 
-// Inversion goes four steps each way from root position. Each step moves one
-// note by an octave, so at either end every note has moved an octave:
-// fully left is G2 C3 C#3 D3, fully right is G4 C5 C#5 D5.
-constexpr float kInversionSteps = 4.0f;
+// Inversion goes eight steps each way from root position. Each step moves one
+// note by an octave, so at either end every note has moved two octaves:
+// fully left is G1 C2 C#2 D2 (49-73 Hz), fully right is G5 C6 C#6 D6
+// (784-1176 Hz).
+constexpr float kInversionSteps = 8.0f;
+constexpr int kOctaveShift = 2;                 // octaves each way from root position
+constexpr int kOctaves = 2 * kOctaveShift + 1;  // octaves a voice can sound in
 
 // ---- Audio ------------------------------------------------------------------
 

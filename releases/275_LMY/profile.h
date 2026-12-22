@@ -12,10 +12,10 @@
 // SysTick timer, then call ComputerCard's own handlers. Read the results with
 // GDB:   print dream_profile
 //
-// Built with -DCARD_STRESS=ON as well, the card plays its worst case for the
-// audio core: every octave of every voice sounding at once (12 sine lookups a
-// sample, where normal playing needs 4 to 8), and the players' core running
-// flat out to compete for memory as hard as it can.
+// Built with -DCARD_STRESS=ON as well, the card plays more than its worst case
+// for the audio core: all five octaves of every voice sounding at once (20
+// sine lookups a sample, where playing needs 4 to 8, briefly up to 12), and
+// the players' core running flat out to compete for memory as hard as it can.
 
 #pragma once
 #ifdef CARD_PROFILE
