@@ -273,6 +273,7 @@ struct Player
 {
 	Glide intensity, inversion;      // where this player has got to
 	uint32_t heardUpTo = 0;          // the latest moment (in samples) of the knobs it has responded to
+	Glide swell;                     // power-up fade-in, 0 -> 1 over this player's glide time
 	Drift delayFraction;             // its reaction delay, as a fraction of the Time setting
 	Drift glideFactor;               // how much slower or faster than the Time setting it moves
 	Drift entry;                     // where on the Intensity knob it comes in
@@ -287,7 +288,7 @@ public:
 
 	// Start with everyone silent, sitting at the current inversion, each with
 	// its own random personality. When the card powers up with Intensity
-	// turned up, the players drift in at their own pace.
+	// turned up, each player swells in over its own glide time.
 	void Start(const Controls &c, uint32_t now, uint32_t seed)
 	{
 		random.Seed(seed);
@@ -298,6 +299,7 @@ public:
 			p.intensity.Reset(0.0f);
 			p.inversion.Reset(c.inversion);
 			p.heardUpTo = now;
+			p.swell.Reset(0.0f);
 			p.delayFraction.Reset(random.Between(0.0f, kMaxDelayFraction));
 			p.glideFactor.Reset(random.Between(kGlideShortest, kGlideLongest));
 			p.entry.Reset(random.Between(kEntryLowest, kEntryHighest));
@@ -392,7 +394,12 @@ public:
 			p.intensity.Follow(wasIntensity, glide, dt);
 			p.inversion.Follow(wasInversion, glide, dt);
 
-			p.level = LevelFor(p.intensity.value, p.entry.value);
+			// At power-up each player also swells in over its own glide
+			// time, so the chord fades in over the whole Time setting rather
+			// than each player popping in over a fraction of it. After that
+			// the swell stays at 1 and has no effect.
+			p.swell.Follow(1.0f, glide, dt);
+			p.level = LevelFor(p.intensity.value, p.entry.value) * p.swell.value;
 			mix[v] = MixFor(v, p.level, p.inversion.value);
 		}
 	}

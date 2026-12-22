@@ -115,13 +115,14 @@ static void TestSilence()
 	CHECK(peak == 0, "after fading out, the largest output value is %d", peak);
 }
 
-// ---- 2b. Power-up: silent, then a fade in ------------------------------------
-// The card powers up with Intensity fully up (Seconds range, Time ~4 s).
+// ---- 2b. Power-up: silent, then a fade in over the Time setting ------------
+// The card powers up with Intensity fully up (Seconds range, Time ~4 s; each
+// player's glide is 0.5 to 1.5 times that).
 static void TestPowerUp()
 {
-	printf("Power-up starts silent and fades in\n");
+	printf("Power-up starts silent and swells in over the Time setting\n");
 	int32_t firstPeak = 0, biggestJump = 0, last[kVoices] = {0, 0, 0, 0};
-	float levelAtTenthSecond = 0.0f, levelAtTwentySeconds = 0.0f;
+	float levelAtQuarterSecond = 0.0f, levelAtOneSecond = 0.0f, levelAtTwentySeconds = 0.0f;
 	Card card(77, Make(1.0f, 0.0f, 0.6f, 1));
 	for (int i = 0; i < 20 * 48000; i++)
 	{
@@ -134,11 +135,13 @@ static void TestPowerUp()
 		}
 		float loudest = 0.0f;
 		for (int v = 0; v < kVoices; v++) loudest = std::max(loudest, card.ensemble.players[v].level);
-		if (i == 4800) levelAtTenthSecond = loudest;
+		if (i == 12000) levelAtQuarterSecond = loudest;
+		if (i == 48000) levelAtOneSecond = loudest;
 		if (i == 20 * 48000 - 1) levelAtTwentySeconds = loudest;
 	}
 	CHECK(firstPeak == 0, "first 10 ms: largest output %d (silent)", firstPeak);
-	CHECK(levelAtTenthSecond < 0.01f, "after 0.1 s the loudest player is at %.3f of full (not in yet)", double(levelAtTenthSecond));
+	CHECK(levelAtQuarterSecond < 0.06f, "after 0.25 s the loudest player is at %.3f of full", double(levelAtQuarterSecond));
+	CHECK(levelAtOneSecond < 0.5f, "after 1 s the loudest player is at %.2f of full (still swelling)", double(levelAtOneSecond));
 	CHECK(levelAtTwentySeconds > 0.95f, "after 20 s the loudest player is at %.2f of full", double(levelAtTwentySeconds));
 	// A 1176 Hz sine at full level moves at most about 260 per sample; a click would be far more.
 	CHECK(biggestJump < 300, "largest sample-to-sample step on any jack: %d (no clicks)", biggestJump);
